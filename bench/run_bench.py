@@ -269,6 +269,13 @@ def main():
     ap.add_argument("--lazy-split", action="store_true",
                     help="split with bench/lazy_split.py (byte-range reads, local or straight from the Hub) "
                          "instead of AirLLM's whole-shard splitter")
+    ap.add_argument("--stream-split", choices=["auto", "local", "remote"], default=None,
+                    help="split with bench/stream_split.py: one layer at a time, n-gram tables copied into "
+                         "AirLLM's mmap shard by shard; layers read from downloaded shards (local) or "
+                         "straight from the Hub (remote); auto picks by free disk (Qwen4-35B-A3B)")
+    ap.add_argument("--staging-dir", default=None,
+                    help="--stream-split local: where shards are downloaded (default <work-dir>/layers/<model>/_staging)")
+    ap.add_argument("--keep-staging", action="store_true", help="--stream-split: keep downloaded shards")
     ap.add_argument("--skip-warm", action="store_true")
     ap.add_argument("--tag", default="", help="suffix for the result file name")
     args = ap.parse_args()
@@ -330,7 +337,9 @@ def main():
         # -- download --------------------------------------------------------------------------
         split_preexisting = split_dir.exists() and any(split_dir.glob("*.done"))
         t = time.perf_counter()
-        if not split_preexisting and args.lazy_split:
+        if os.path.isdir(repo_id):
+            pass  # local checkpoint folder (e.g. the tiny self-test model)
+        elif not split_preexisting and (args.lazy_split or args.stream_split):
             snapshot_download(repo_id, ignore_patterns=["*.safetensors", "*.bin", "*.pth"])  # metadata only
         elif not split_preexisting and not args.stream_download:
             # retry through network drops (seen on the local link); completed files are kept
@@ -360,7 +369,13 @@ def main():
         probe = cls_for_names.__new__(cls_for_names)
         probe.set_layer_names_dict()
         t = time.perf_counter()
-        if args.lazy_split:
+        if args.stream_split:
+            from stream_split import stream_split
+
+            result["phases"]["stream_split"] = stream_split(
+                repo_id, layers_root, probe.layer_names_dict, compression=compression, mode=args.stream_split,
+                staging=args.staging_dir, keep_staging=args.keep_staging, log=lambda m: print(m, flush=True))
+        elif args.lazy_split:
             from lazy_split import lazy_split
 
             result["phases"]["lazy_split"] = lazy_split(repo_id, layers_root, probe.layer_names_dict,

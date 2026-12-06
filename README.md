@@ -522,6 +522,20 @@ It installs PyTorch 2.14.1 for CUDA 12.6 (the newest build with Pascal kernels),
 NF4 on the GPU, runs the tuned configs for every model (`--plan tuned8gb`, resumable) into
 `results/local-<gpu>/` and, with `-Push`, commits and pushes them.
 
+Qwen4-35B-A3B on a Linux laptop with an 8 GB NVIDIA GPU, AirLLM (tuned) and Google's LiteRT-LM
+(`litert-community/Qwen4-35B-A3B` on CPU, WebGPU and TensorRT-RTX), in one resumable command:
+
+```bash
+scripts/qwen4/run_qwen4.sh --push
+```
+
+It downloads about 145 GB: the 29.4 GB `.litertlm` and the 114 GB bf16 checkpoint. It needs at least
+75 GB of free disk. The n-gram table goes to a 41 GB file that is mapped into memory. The layers are
+split one at a time, either from downloaded shards or with range requests to the Hub when the disk is
+short. First, `bench/selftest_qwen4.py` checks the whole path on a tiny random Qwen4 against
+transformers. At the end, the script writes the tables, the charts and a draft article in
+`article/qwen4/`.
+
 Kaggle: `python scripts/make_kaggle_notebook.py --plan kaggle2 --out kaggle/run.ipynb`, import it on
 Kaggle with "Save & Run All" + GPU T4 and Internet on. The notebook embeds the `bench/` files because the
 repo is private. Results are printed at the end of the log and saved in the notebook output.

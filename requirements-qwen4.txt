@@ -1,0 +1,16 @@
+# .venv-qwen4: AirLLM on Qwen4 (qwen4_moe needs transformers >= 5.26; the main .venv stays on 5.23)
+airllm==4.0.0
+torch==2.15.0
+transformers==5.26.0
+accelerate==1.16.0
+safetensors==0.8.0
+bitsandbytes==0.50.2
+compressed-tensors==0.20.1
+huggingface_hub[hf_xet]==2.6.0
+psutil==7.2.2
+nvidia-ml-py==13.615.71
+sentencepiece==0.2.3
+scipy==1.18.1
+# the checkpoint's tokenizer code (tokenization_qwen4.py / encoding_qwen4.py) imports these
+tiktoken==0.14.0
+xgrammar==0.2.9

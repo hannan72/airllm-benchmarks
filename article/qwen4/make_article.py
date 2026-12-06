@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Draft of the Qwen4 LinkedIn article + post, and its chart, from the results on this laptop.
+
+  article/qwen4/article.md          long-form article (LinkedIn "Write article" / Medium)
+  article/qwen4/linkedin-post.txt   short post that links to it
+  article/qwen4/fig-laptop.png      decode tok/s of every model on the RTX 2070 laptop
+
+Every number is read from results/ (AirLLM: results/local-rtx2070, LiteRT-LM: results/litert-rtx2070).
+Sentences that depend on the outcome (which LiteRT-LM backends ran, which engine was faster) are
+chosen from the data. Read the draft before posting: it is a starting point, not the final text.
+Run with the main .venv: python article/qwen4/make_article.py
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from report import ORDER, _best, load, load_direct  # noqa: E402
+
+HOST, LITERT = "local-rtx2070", "litert-rtx2070"
+Q = "Qwen4-35B-A3B"
+EARLIER = "https://medium.com/@komari.hannan/running-a-27b-llm-on-an-8-gb-laptop-gpu-with-airllm-b80b5112fb65"
+REPO = "https://github.com/hannan72/airllm-benchmarks"
+NAME = {"gemma-4-E2B-it-qat-mobile-ct": "Gemma-4-E2B (QAT)", "gemma-4-E4B-it": "Gemma-4-E4B",
+        "Qwen3.5-9B": "Qwen3.5-9B", "gemma-4-12B-it": "Gemma-4-12B", "gemma-4-26B-A4B-it": "Gemma-4-26B-A4B",
+        "Qwen3.6-27B": "Qwen3.6-27B", "Qwen3.8-27B": "Qwen3.8-27B", Q: "Qwen4-35B-A3B"}
+# table label / inline label / chart label of each LiteRT-LM backend
+BACKEND = {"cpu": "CPU (XNNPack)", "gpu": "GPU (WebGPU, ML Drift)", "npu": "GPU (NVIDIA TensorRT-RTX)"}
+INLINE = {"cpu": "on the CPU", "gpu": "on the GPU through WebGPU", "npu": "on the GPU through TensorRT-RTX"}
+SHORT = {"cpu": "CPU", "gpu": "GPU (WebGPU)", "npu": "GPU (TensorRT-RTX)"}
+# dataviz reference palette, light mode: chrome + categorical slots 1 and 2
+SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
+BLUE, ORANGE = "#2a78d6", "#eb6834"
+
+
+def f(v, nd=2):
+    if v is None:
+        return "n/a"
+    return f"{v:.{nd}f}" if v < 10 else f"{v:.1f}" if v < 100 else f"{v:.0f}"
+
+
+def words(text, n=40):
+    w = (text or "").split()
+    return " ".join(w[:n]) + ("…" if len(w) > n else "")
+
+
+def data():
+    rows = load(ROOT / "results" / HOST) if (ROOT / "results" / HOST).is_dir() else []
+    air = {m: r for m in ORDER if (r := _best(rows, m, True))}
+    q_air = air.get(Q)
+    q_air_any = next((r for r in rows if r["model"] == Q), None)  # may be a failure record
+    lit = {}
+    if (ROOT / "results" / LITERT).is_dir():
+        for r in load_direct(ROOT / "results" / LITERT):
+            if r["model"] == Q:
+                lit[r["backend"]] = r
+    return air, q_air, q_air_any, lit
+
+
+def chart(air, lit, path):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+
+    bars = [(NAME[m], air[m]["runs"]["warm"]["decode_tok_per_s"], BLUE) for m in ORDER if m in air]
+    for b in ("cpu", "gpu", "npu"):
+        r = lit.get(b)
+        if r and r.get("status") == "ok":
+            bars.append((f"{NAME[Q]} · LiteRT-LM {SHORT[b]}", r["runs"]["single"]["decode_tok_per_s"], ORANGE))
+    if not bars:
+        return False
+    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10})
+    fig, ax = plt.subplots(figsize=(9, 0.42 * len(bars) + 2.2), facecolor=SURFACE)
+    ax.set_facecolor(SURFACE)
+    ys = list(range(len(bars)))[::-1]
+    for y, (lab, v, c) in zip(ys, bars):
+        ax.barh(y, v, height=0.62, color=c, edgecolor=SURFACE, linewidth=2)
+        ax.text(v * 1.08, y, f(v) + " tok/s", va="center", ha="left", color=INK2, fontsize=8.5)
+    ax.set_yticks(ys)
+    ax.set_yticklabels([b[0] for b in bars], color=INK)
+    ax.set_xscale("log")
+    lo, hi = min(b[1] for b in bars), max(b[1] for b in bars)
+    ax.set_xlim(lo / 2, hi * 4)
+    steps = [s * 10.0 ** e for e in range(-3, 4) for s in (1, 2, 5)]
+    ax.xaxis.set_major_locator(FixedLocator([t for t in steps if lo / 2 <= t <= hi * 4]))
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.grid(axis="x", color=GRID, linewidth=0.6)
+    ax.set_axisbelow(True)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(AXIS)
+    ax.tick_params(axis="x", colors=MUTED, length=0)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xlabel("decode tokens per second, one request (log scale, higher is better)", color=INK2, fontsize=9)
+    handles = [Patch(color=BLUE, label="AirLLM: weights streamed from the SSD layer by layer")]
+    if any(b[2] == ORANGE for b in bars):
+        handles.append(Patch(color=ORANGE, label="LiteRT-LM: Google's on-device runtime"))
+    h = fig.get_figheight()  # header: title, subtitle, legend row, then the plot
+    fig.text(0.015, 1 - 0.12 / h, "Decode speed on one 8 GB laptop GPU", ha="left", va="top", fontsize=12,
+             color=INK, weight="bold")
+    fig.text(0.015, 1 - 0.42 / h, "RTX 2070 Max-Q, 31 GB RAM, same prompt, greedy decoding",
+             ha="left", va="top", fontsize=9.5, color=INK2)
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.008, 1 - 0.66 / h), ncol=len(handles),
+               frameon=False, fontsize=8.5, labelcolor=INK2, handlelength=1.2, columnspacing=1.6)
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.98 / h))
+    fig.savefig(path, dpi=160, facecolor=SURFACE)
+    plt.close(fig)
+    return True
+
+
+def main():
+    air, q_air, q_air_any, lit = data()
+    if q_air is None and not any(r.get("status") == "ok" for r in lit.values()):
+        print("no Qwen4 results yet: run scripts/qwen4/run_qwen4.sh first")
+        return 1
+    has_chart = chart(air, lit, OUT / "fig-laptop.png")
+    ok_lit = {b: r for b, r in lit.items() if r.get("status") == "ok"}
+    best_lit = max(ok_lit.values(), key=lambda r: r["runs"]["single"]["decode_tok_per_s"], default=None)
+    lit_gb = next((r["phases"].get("checkpoint_gb") for r in lit.values() if r.get("phases", {}).get("checkpoint_gb")),
+                  None)
+
+    # ---- numbers --------------------------------------------------------------------------
+    n = {}
+    if q_air:
+        w, c, p = q_air["runs"]["warm"], q_air["runs"]["cold"], q_air["phases"]
+        n.update(air_tps=w["decode_tok_per_s"], air_spt=w["s_per_decode_token"], air_ttft=w["ttft_s"],
+                 air_vram=max(w.get("peak_gpu_process_gb") or 0, c.get("peak_gpu_process_gb") or 0),
+                 air_ram=max(w.get("peak_rss_gb") or 0, c.get("peak_rss_gb") or 0),
+                 air_gb_tok=c["layer_load_gb"] / max(1, c["new_tokens"]), air_tokens=w.get("new_tokens"),
+                 air_split=p.get("split_size_gb"), air_conv_min=(p.get("convert_s") or 0) / 60,
+                 air_mode=(p.get("stream_split") or {}).get("mode"), air_text=w.get("text"))
+    for m in ("Qwen3.8-27B", "gemma-4-26B-A4B-it"):
+        if m in air:
+            n[m] = air[m]["runs"]["warm"]["decode_tok_per_s"]
+    if best_lit:
+        s = best_lit["runs"]["single"]
+        n.update(lit_tps=s["decode_tok_per_s"], lit_backend=best_lit["backend"], lit_ttft=s.get("ttft_s"),
+                 lit_init=s.get("init_s"), lit_text=s.get("text"), lit_tokens=best_lit.get("decode_tokens"))
+
+    # ---- table ----------------------------------------------------------------------------
+    table = ["| Engine on the RTX 2070 laptop | Weights | Decode speed | Time to first token | Memory | Status |",
+             "|---|---|---|---|---|---|"]
+    if q_air_any:
+        if q_air:
+            table.append(f"| AirLLM 4.0 (tuned), GPU | NF4 on weight matrices, n-gram table mapped from the SSD | "
+                         f"**{f(n['air_tps'], 3)} tok/s** ({f(n['air_spt'])} s/token) | {f(n['air_ttft'], 1)} s | "
+                         f"VRAM {f(n['air_vram'], 1)} GB, RAM {f(n['air_ram'], 1)} GB | ok |")
+        else:
+            err = (q_air_any.get("error") or "").replace("|", "/")[:140]
+            table.append(f"| AirLLM 4.0 (tuned), GPU | NF4 | – | – | – | failed: {err} |")
+    for b in ("cpu", "gpu", "npu"):
+        r = lit.get(b)
+        if not r:
+            continue
+        if r.get("status") == "ok":
+            s = r["runs"]["single"]
+            gpu = max(0.0, (s.get("peak_gpu_device_used_gb") or 0) - (s.get("gpu_used_before_gb") or 0))
+            table.append(f"| LiteRT-LM, {BACKEND[b]} | .litertlm as shipped ({f(lit_gb, 1)} GB) | "
+                         f"**{f(s['decode_tok_per_s'])} tok/s** | {f(s.get('ttft_s'))} s | "
+                         f"RAM {f(s.get('peak_rss_gb'), 1)} GB, GPU +{f(gpu, 1)} GB | ok |")
+        else:
+            err = (r.get("error") or "").replace("|", "/")[:140]
+            table.append(f"| LiteRT-LM, {BACKEND[b]} | .litertlm | – | – | – | failed: {err} |")
+
+    # ---- verdict sentences ------------------------------------------------------------------
+    lines = []
+    if q_air and best_lit:
+        ratio = n["lit_tps"] / n["air_tps"]
+        lines.append(f"LiteRT-LM {INLINE[n['lit_backend']]} decodes Qwen4 at {f(n['lit_tps'])} tokens/s, "
+                     f"{ratio:,.0f}× AirLLM's {f(n['air_tps'], 3)} tokens/s on the same laptop." if ratio >= 1.5 else
+                     f"AirLLM ({f(n['air_tps'], 3)} tokens/s) and LiteRT-LM ({f(n['lit_tps'])} tokens/s) end up "
+                     f"within {max(ratio, 1 / ratio):.1f}× of each other.")
+    if q_air and "Qwen3.8-27B" in n:
+        r = n["air_tps"] / n["Qwen3.8-27B"]
+        cmp = (f"{r:.1f}× faster than" if r >= 1.15 else f"{1 / r:.1f}× slower than" if r <= 0.87
+               else "about as fast as")
+        lines.append(f"Under AirLLM, Qwen4-35B-A3B is {cmp} the dense Qwen3.8-27B "
+                     f"({f(n['air_tps'], 3)} vs {f(n['Qwen3.8-27B'], 3)} tokens/s). It reads "
+                     f"{f(n['air_gb_tok'], 1)} GB from the SSD per token, because AirLLM loads all 256 experts "
+                     f"of every layer although each token uses 8 of them.")
+    if best_lit and not q_air:
+        lines.append(f"Only LiteRT-LM finished: {f(n['lit_tps'])} tokens/s {INLINE[n['lit_backend']]}. "
+                     f"AirLLM did not complete the run (the table has the error).")
+    if q_air and not best_lit:
+        lines.append(f"Only AirLLM finished: {f(n['air_tps'], 3)} tokens/s, with {f(n['air_vram'], 1)} GB of VRAM.")
+    failed = [b for b, r in lit.items() if r.get("status") != "ok"]
+    if failed:
+        lines.append("LiteRT-LM did not run " + " or ".join(INLINE[b] for b in failed) +
+                     f" (the table has the error{'s' if len(failed) > 1 else ''}).")
+
+    air_line = (f"* **AirLLM**, tuned as before (NF4 on the weight matrices, no per-layer `gc.collect()`): "
+                f"{f(n['air_tps'], 3)} tokens/s with {f(n['air_vram'], 1)} GB of VRAM." if q_air else
+                "* **AirLLM**: did not finish (see the table).")
+    lit_line = (f"* **LiteRT-LM** {INLINE[n['lit_backend']]}: {f(n['lit_tps'])} tokens/s, first token after "
+                f"{f(n['lit_ttft'])} s." if best_lit else
+                "* **LiteRT-LM**: did not run on this laptop (see the table).")
+    split_how = ""
+    if q_air:
+        split_how = (", from shards downloaded first" if n.get("air_mode") == "local"
+                     else ", straight from the Hugging Face Hub with parallel range requests")
+    md = f"""# Qwen4-35B-A3B on an 8 GB laptop GPU: AirLLM vs. Google's LiteRT-LM
+
+## The newest Qwen on an RTX 2070 laptop with 31 GB of RAM, next to the seven models I benchmarked before
+
+Qwen released Qwen4-35B-A3B in December 2026. It is a mixture-of-experts model with 35B parameters,
+of which 3B are active per token. It also has a 20B-parameter n-gram embedding table and a 2B
+multi-token prediction head. In bf16 that is 114 GB of weights. Google's LiteRT community published a
+{f(lit_gb, 1) if lit_gb else "29.4"} GB LiteRT-LM package of it (litert-community/Qwen4-35B-A3B); its
+model card asks for 24 GB of VRAM on a GPU or 32 GB of RAM on a CPU.
+
+My laptop has an RTX 2070 Max-Q with 8 GB of VRAM and 31 GB of RAM. I ran Qwen4 on it in two ways,
+with the same prompt as in [my earlier AirLLM benchmark]({EARLIER}):
+
+{air_line}
+{lit_line}
+
+{" ".join(lines)}
+
+{"![Decode speed of every model on the RTX 2070 laptop.](fig-laptop.png)" if has_chart else ""}
+
+## Results
+
+{chr(10).join(table)}
+
+How it was measured: prompt "Explain how a CPU cache works in one short paragraph.", one request at a
+time. AirLLM: greedy decoding, {n.get('air_tokens') or 16} new tokens, warm run (the second of two). LiteRT-LM:
+its built-in `litert-lm benchmark` with {n.get('lit_tokens') or 64} decode tokens; the answer text comes from
+`litert-lm run` with greedy sampling and thinking off.
+
+## What it took to run Qwen4 under AirLLM
+
+* **transformers 5.26**, which has the `qwen4_moe` architecture, in its own environment. AirLLM 4.0
+  already had a class for the pre-release "Qwen4-Exp" layout, which Qwen4 follows: 40 layers of
+  Gated DeltaNet and sparse attention, 256 experts per layer, four hyper-connection streams.
+* **The n-gram table stays on the SSD.** Its 41 GB would fit neither in VRAM nor in RAM. AirLLM maps
+  the file into memory and reads only the rows each new token needs.
+* **A layer-by-layer splitter.** Every decoder layer is spread over shards 11–33 of the checkpoint, so
+  AirLLM's own converter would hold most of the 72 GB of layer weights in RAM at once. Mine reads one
+  layer at a time{split_how}, and copies the n-gram table shard by shard, deleting each shard after use.
+  The result: a {f(n.get('air_split'), 1)} GB 4-bit split plus the 41 GB table, built in
+  {f(n.get('air_conv_min'), 0)} minutes.
+* **Tokenizer:** Qwen4 ships its own encoder. Its bundled "compat" chat template with thinking off
+  produces exactly the same tokens, so the prompt is built like every other model's.
+* **A self-test** builds a tiny random Qwen4 in the real file layout and checks the whole path
+  against transformers before the 114 GB download starts.
+
+## Output
+
+AirLLM: "{words(n.get('air_text'))}"
+
+LiteRT-LM: "{words(n.get('lit_text'))}"
+
+## Takeaways
+
+* A 114 GB model runs on an 8 GB laptop GPU. Under AirLLM, though, the MoE design buys nothing: every
+  token still streams all the experts. An engine that reads only the active experts gets the benefit
+  of "A3B".
+* The model card's 24 GB VRAM / 32 GB RAM requirements are the real dividing line for LiteRT-LM.
+* Plan by the bytes read per token, not by the parameter count.
+
+Code, raw results and the self-test: {REPO}
+"""
+    (OUT / "article.md").write_text(md)
+
+    post = ["🚀 Qwen4-35B-A3B is out: 35B parameters (3B active) plus a 20B n-gram table, 114 GB in bf16.",
+            "Can it run on my 8 GB laptop GPU?", "",
+            "I tried two engines on my RTX 2070 laptop (31 GB RAM):", ""]
+    if q_air:
+        post.append(f"🧱 AirLLM (streams the model from the SSD layer by layer): {f(n['air_tps'], 3)} tokens/s "
+                    f"in {f(n['air_vram'], 1)} GB of VRAM.")
+    elif q_air_any:
+        post.append("🧱 AirLLM: did not finish.")
+    for b in ("cpu", "gpu", "npu"):
+        r = lit.get(b)
+        if r and r.get("status") == "ok":
+            post.append(f"⚡ Google's LiteRT-LM {INLINE[b]}: {f(r['runs']['single']['decode_tok_per_s'])} tokens/s.")
+        elif r:
+            post.append(f"❌ Google's LiteRT-LM {INLINE[b]}: did not run.")
+    learned = [f"• {l}" for l in lines if not l.startswith("LiteRT-LM did not run")]
+    post += (["", "🔍 What I learned:", ""] + learned if learned else []) + [
+        "", "📖 Full write-up with charts: <ARTICLE LINK>", f"💾 Code and raw results: {REPO}",
+        "", "#LLM #Qwen #LocalLLM #AirLLM #LiteRT #GPU"]
+    (OUT / "linkedin-post.txt").write_text("\n".join(post) + "\n")
+    print(f"wrote {OUT / 'article.md'}, {OUT / 'linkedin-post.txt'}" + (f", {OUT / 'fig-laptop.png'}" if has_chart else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

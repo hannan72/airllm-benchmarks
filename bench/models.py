@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import airllm_compat  # noqa: F401  (patches AirLLM for transformers 5.2x)
 from airllm import AirLLMQwen3_5, AutoModel
 
@@ -26,6 +28,10 @@ from model_list import MODELS  # noqa: E402,F401
 
 def airllm_class_for(repo_id: str, stock: bool = False):
     """Return the AirLLM class to use, or None to let ``AutoModel`` decide."""
+    if repo_id.startswith("Qwen/Qwen4-") or os.path.basename(repo_id.rstrip("/")).startswith("Qwen4-"):
+        from airllm_qwen4 import AirLLMQwen4  # needs transformers >= 5.26 (.venv-qwen4)
+
+        return AirLLMQwen4
     if "gemma-4" in repo_id.lower():
         return AirLLMGemma4  # no stock class exists in AirLLM 4.0.0
     if stock:

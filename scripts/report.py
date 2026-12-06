@@ -7,12 +7,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ORDER = ["gemma-4-E2B-it-qat-mobile-ct", "gemma-4-E4B-it", "Qwen3.5-9B", "gemma-4-12B-it",
-         "gemma-4-26B-A4B-it", "Qwen3.6-27B", "Qwen3.8-27B"]
+         "gemma-4-26B-A4B-it", "Qwen3.6-27B", "Qwen3.8-27B", "Qwen4-35B-A3B"]
 PARAMS = {"gemma-4-E2B-it-qat-mobile-ct": "5.5B (2B eff.)", "gemma-4-E4B-it": "8.0B (4B eff.)",
           "Qwen3.5-9B": "9.7B", "gemma-4-12B-it": "12.0B", "gemma-4-26B-A4B-it": "25.8B MoE (4B act.)",
-          "Qwen3.6-27B": "27.8B", "Qwen3.8-27B": "27.8B"}
+          "Qwen3.6-27B": "27.8B", "Qwen3.8-27B": "27.8B",
+          "Qwen4-35B-A3B": "35B MoE (3B act.) + 20B n-gram table"}
 CKPT_GB = {"gemma-4-E2B-it-qat-mobile-ct": 2.7, "gemma-4-E4B-it": 16.0, "Qwen3.5-9B": 19.3,
-           "gemma-4-12B-it": 23.9, "gemma-4-26B-A4B-it": 51.6, "Qwen3.6-27B": 55.6, "Qwen3.8-27B": 55.6}
+           "gemma-4-12B-it": 23.9, "gemma-4-26B-A4B-it": 51.6, "Qwen3.6-27B": 55.6, "Qwen3.8-27B": 55.6,
+           "Qwen4-35B-A3B": 113.6}
 
 
 def fmt(v, nd=2, suffix=""):
@@ -53,6 +55,8 @@ def table(rows):
             continue
         p, c, w = r["phases"], r["runs"].get("cold", {}), r["runs"].get("warm", {})
         conv = "cached" if p.get("split_preexisting") else fmt(p.get("convert_s", 0) / 60, 1, " min")
+        if p.get("stream_split") and p["stream_split"].get("bytes_read"):
+            conv += f" (layer-by-layer split, shards {'from Hub' if p['stream_split'].get('mode') == 'remote' else 'downloaded'})"
         if p.get("lazy_split") and p["lazy_split"].get("bytes_read"):
             conv += " (lazy split" + (", from Hub" if "remote" in p["lazy_split"].get("sources", []) else "") + ")"
         vram = f"{_vram(c, w)[0]} / {fmt(max(c.get('torch_peak_reserved_gb') or 0, w.get('torch_peak_reserved_gb') or 0))} GB"
@@ -96,7 +100,8 @@ HOST_LABEL = {"local-rtx2070": "RTX 2070 Max-Q 8 GB · own laptop (Linux)",
               "zerogpu-rtxpro6000": "RTX PRO 6000 Blackwell · Hugging Face ZeroGPU (free Space; 48 GB MIG half, "
                                     "full 96 GB for 26B/27B)",
               "modal-a100-40": "A100 SXM 40 GB · Modal", "modal-a100-80": "A100 SXM 80 GB · Modal",
-              "modal-h100": "H100 SXM 80 GB · Modal"}
+              "modal-h100": "H100 SXM 80 GB · Modal",
+              "litert-rtx2070": "RTX 2070 Max-Q 8 GB + i7-9750H, 31 GB RAM · own laptop (Linux), Google LiteRT-LM"}
 
 
 def _vram(*runs):
@@ -157,10 +162,16 @@ def is_direct(rows):
 
 def load_direct(host_dir):
     rows = [json.loads(f.read_text()) for f in sorted(host_dir.glob("*.json"))]
-    return sorted(rows, key=lambda r: (ORDER.index(r["model"]) if r["model"] in ORDER else 99, r["engine"], r["weights"]))
+    return sorted(rows, key=lambda r: (ORDER.index(r["model"]) if r["model"] in ORDER else 99, r["engine"],
+                                       r["weights"], ["cpu", "gpu", "npu"].index(r["backend"]) if "backend" in r else 0))
 
 
 def _engine_label(r):
+    if r["engine"] == "litert-lm":
+        e = r.get("env", {})
+        ver = e.get("litert-lm-api-nightly") or e.get("litert-lm-nightly") or ""
+        dev = {"cpu": "CPU (XNNPack)", "gpu": "GPU (ML Drift, WebGPU)", "npu": "GPU (TensorRT-RTX)"}.get(r["backend"], r["backend"])
+        return f"LiteRT-LM {ver}, {dev}, .litertlm as shipped"
     eng = {"vllm": f"vLLM {r.get('env', {}).get('vllm', '')}".strip(), "hf": "transformers (eager)"}[r["engine"]]
     # the QAT checkpoint ships int4/int2 weights (compressed-tensors) that are used as they are
     w = "int4/int2 QAT as shipped" if "qat" in r["model"] else r["weights"]
@@ -178,6 +189,15 @@ def direct_table(rows):
                        f"**failed** in `{r.get('error_phase')}`: {r.get('error', '')[:110].replace('|', '/')} |")
             continue
         s, b, e = r["runs"].get("single", {}), r["runs"].get("batch", {}), r.get("engine_info", {})
+        if r["engine"] == "litert-lm":
+            gpu = max(0.0, (s.get("peak_gpu_device_used_gb") or 0) - (s.get("gpu_used_before_gb") or 0))
+            mem = (f"RAM {fmt(s.get('peak_rss_gb'), 1)} GB peak (incl. mmapped weights), "
+                   f"GPU +{fmt(gpu, 1)} GB" + (f", swap +{fmt(s.get('peak_swap_added_gb'), 1)} GB" if s.get("peak_swap_added_gb") else ""))
+            out.append(f"| {r['model']} | {_engine_label(r)} | {fmt(p.get('checkpoint_gb'), 1, ' GB')} | "
+                       f"{fmt(p.get('download_s'), 0, ' s')} | {fmt(s.get('init_s'), 1, ' s')} (init) | {fmt(s.get('ttft_s'), 2, ' s')} | "
+                       f"**{fmt(s.get('decode_tok_per_s'), 2)}** | – | {mem} | "
+                       + (" ".join((s.get("text") or "").split()[:12]).replace("|", "/") + "…" if s.get("text") else "–") + " |")
+            continue
         if r["engine"] == "vllm":
             mem = f"{fmt(e.get('weights_gib'), 1)} / {fmt(e.get('kv_cache_gib'), 1)} GiB"
         else:
@@ -206,7 +226,8 @@ GPU_COLS = [("local-gtx1070", "GTX 1070 8 GB<br>own laptop<br>AirLLM tuned"),
             ("kaggle-t4", "T4 16 GB<br>Kaggle<br>AirLLM tuned"),
             ("zerogpu-rtxpro6000", "RTX PRO 6000<br>Hugging Face ZeroGPU<br>transformers bf16"),
             ("modal-a100-40", "A100 40 GB<br>Modal<br>vLLM"), ("modal-a100-80", "A100 80 GB<br>Modal<br>vLLM bf16"),
-            ("modal-h100", "H100 80 GB<br>Modal<br>vLLM bf16")]
+            ("modal-h100", "H100 80 GB<br>Modal<br>vLLM bf16"),
+            ("litert-rtx2070", "RTX 2070 8 GB + CPU<br>own laptop<br>LiteRT-LM")]
 
 
 def gpu_compare(hosts):
@@ -226,7 +247,8 @@ def gpu_compare(hosts):
             ok = [r for r in rs if r.get("status") == "ok"]
             if ok:
                 r = max(ok, key=lambda r: r["runs"]["single"]["decode_tok_per_s"])
-                cells.append(f"{r['runs']['single']['decode_tok_per_s']:.1f}" + (f" ({r['weights']})" if r["weights"] != "bf16" else ""))
+                tag = r["backend"] if "backend" in r else (r["weights"] if r["weights"] != "bf16" else "")
+                cells.append(f"{r['runs']['single']['decode_tok_per_s']:.1f}" + (f" ({tag})" if tag else ""))
             else:
                 cells.append("fails to load" if rs else "–")
         out.append(f"| {m} | " + " | ".join(cells) + " |")

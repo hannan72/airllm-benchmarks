@@ -1,0 +1,7 @@
+# .venv-litert: Google LiteRT-LM (CLI + native engine) for litert-community/Qwen4-35B-A3B
+litert-lm-nightly==0.21.0.dev20261205
+# NVIDIA TensorRT-RTX plugin for the "npu" backend (pulls tensorrt-rtx-cu12-libs, several hundred MB)
+ai-edge-litert-sdk-nvidia-nightly==2.5.0.dev20261205
+huggingface_hub[hf_xet]==2.6.0
+psutil==7.2.2
+nvidia-ml-py==13.615.71

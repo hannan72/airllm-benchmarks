@@ -9,4 +9,5 @@ MODELS = {
     "Qwen3.5-9B": "Qwen/Qwen3.5-9B",
     "Qwen3.6-27B": "Qwen/Qwen3.6-27B",
     "Qwen3.8-27B": "Qwen/Qwen3.8-27B",
+    "Qwen4-35B-A3B": "Qwen/Qwen4-35B-A3B",  # needs .venv-qwen4 (transformers >= 5.26)
 }
