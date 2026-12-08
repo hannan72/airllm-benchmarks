@@ -24,14 +24,18 @@
 #   --keep                        keep the 29 GB .litertlm and the 61 GB AirLLM split afterwards
 #   --push                        git push after committing
 #   --no-commit                   leave the results uncommitted
+#   --ignore-busy-gpu             run even if other programs hold GPU memory (they will likely
+#                                 make the GPU runs fail for lack of VRAM)
 #
+# GPU: the GPU phases need the whole 8 GB. If another program holds more than 256 MiB of GPU
+# memory, the script stops before setup, and again before each GPU phase, and names the program.
 # Disk: needs >= 75 GB free. With >= ~145 GB free the decoder shards are downloaded and split
 # locally (fastest); with less they are read straight from the Hub with parallel range requests.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
-ONLY=all; SELFTEST=1; KEEP=0; PUSH=0; COMMIT=1
+ONLY=all; SELFTEST=1; KEEP=0; PUSH=0; COMMIT=1; IGNORE_BUSY_GPU=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --only) ONLY="$2"; shift 2 ;;
@@ -39,7 +43,8 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --push) PUSH=1; shift ;;
     --no-commit) COMMIT=0; shift ;;
-    -h|--help) sed -n 2,30p "$0"; exit 0 ;;
+    --ignore-busy-gpu) IGNORE_BUSY_GPU=1; shift ;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
@@ -48,6 +53,24 @@ mkdir -p logs
 LOG="logs/qwen4_run_$(date +%Y%m%d_%H%M%S).log"
 exec > >(tee -a "$LOG") 2>&1
 step() { echo; echo "=== $(date +%H:%M:%S) $*"; }
+
+# Stop if other programs hold GPU memory: AirLLM and the LiteRT-LM GPU backends need the whole card.
+# The desktop (Xorg, gnome-shell, remote desktop) keeps a few MB, below the 256 MiB threshold.
+check_gpu_free() {
+  [[ $IGNORE_BUSY_GPU == 1 ]] && return 0
+  local busy pid mib
+  busy="$(nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits \
+          | awk -F', *' '$2 >= 256 {print $1, $2}')"
+  [[ -z "$busy" ]] && { echo "GPU: no other program holds GPU memory"; return 0; }
+  echo
+  echo "STOP: other programs are using the GPU (Qwen4 needs all of its memory):"
+  while read -r pid mib; do
+    echo "  PID $pid, $mib MiB: $(ps -o args= -p "$pid" 2>/dev/null | cut -c1-140 || echo '?')"
+  done <<< "$busy"
+  echo "Stop them (e.g. kill <PID>) and rerun the same command; finished parts are skipped."
+  echo "To run anyway, add --ignore-busy-gpu (the GPU runs will likely fail for lack of memory)."
+  exit 1
+}
 
 WORK="${AIRLLM_WORK:-$HOME/airllm-work}"
 export HF_XET_HIGH_PERFORMANCE=1
@@ -69,6 +92,7 @@ if (( FREE_GB < 75 )); then
   echo "need >= 75 GB free in $WORK (n-gram table 41 GB + split ~20 GB + LiteRT caches); free some space first"
   exit 1
 fi
+[[ $ONLY == report ]] || check_gpu_free
 
 step "Setup: Python environments"
 command -v uv >/dev/null || { echo "uv not found: curl -LsSf https://astral.sh/uv/install.sh | sh"; exit 1; }
@@ -92,6 +116,7 @@ done_ok() { [[ -f "$1" ]] && .venv-qwen4/bin/python -c "import json,sys; sys.exi
 
 if [[ $ONLY == all || $ONLY == litert ]]; then
   step "LiteRT-LM: litert-community/Qwen4-35B-A3B on CPU / GPU / TensorRT-RTX"
+  check_gpu_free
   ARGS=(--backends cpu,gpu,npu --out-dir "$LITERT_DIR" --model-dir "$WORK/litert")
   [[ $KEEP == 1 ]] || ARGS+=(--delete-model)
   .venv-litert/bin/python bench/run_litert.py "${ARGS[@]}" || echo "some LiteRT-LM backends failed (recorded in $LITERT_DIR)"
@@ -103,6 +128,7 @@ if [[ $ONLY == all || $ONLY == airllm ]]; then
   if done_ok "$OUT"; then
     echo "already done: $OUT"
   else
+    check_gpu_free
     .venv-qwen4/bin/python bench/run_bench.py --model Qwen4-35B-A3B --compression 4bit-2d --no-gc \
       --max-new-tokens 16 --stream-split auto --work-dir "$WORK" --out-dir "results/$TAG" \
       || echo "AirLLM run failed (recorded in $OUT)"
