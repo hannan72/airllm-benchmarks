@@ -106,7 +106,14 @@ export BENCH_HOST_TAG="$TAG"
 mkdir -p "$WORK"
 FREE_GB=$(df -BG --output=avail "$WORK" | tail -1 | tr -dc '0-9')
 echo "results: results/$TAG (AirLLM), $LITERT_DIR (LiteRT-LM) | work dir $WORK: ${FREE_GB} GB free | log $LOG"
-if (( FREE_GB < 75 )); then
+# a .litertlm left by an interrupted run is reused, then deleted after the LiteRT-LM phase: count it as free
+RECLAIM_GB=0
+if [[ $KEEP == 0 ]]; then
+  RECLAIM_GB=$( { du -BG -c "$WORK"/litert/*.litertlm 2>/dev/null || true; } | tail -1 | tr -dc '0-9')
+  RECLAIM_GB=${RECLAIM_GB:-0}
+  if (( RECLAIM_GB > 0 )); then echo "+ ${RECLAIM_GB} GB of .litertlm from an earlier run, deleted after the LiteRT-LM phase"; fi
+fi
+if (( FREE_GB + RECLAIM_GB < 75 )); then
   echo "need >= 75 GB free in $WORK (n-gram table 41 GB + split ~20 GB + LiteRT caches); free some space first"
   exit 1
 fi
