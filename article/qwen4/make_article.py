@@ -168,7 +168,8 @@ def main():
                          f"RAM {f(s.get('peak_rss_gb'), 1)} GB, GPU +{f(gpu, 1)} GB | ok |")
         else:
             err = (r.get("error") or "").replace("|", "/")[:140]
-            table.append(f"| LiteRT-LM, {BACKEND[b]} | .litertlm | – | – | – | failed: {err} |")
+            word = "fallback" if r.get("status") == "fallback" else "failed"
+            table.append(f"| LiteRT-LM, {BACKEND[b]} | .litertlm | – | – | – | {word}: {err} |")
 
     # ---- verdict sentences ------------------------------------------------------------------
     lines = []
@@ -282,6 +283,10 @@ Code, raw results and the self-test: {REPO}
         r = lit.get(b)
         if r and r.get("status") == "ok":
             post.append(f"⚡ Google's LiteRT-LM {INLINE[b]}: {f(r['runs']['single']['decode_tok_per_s'])} tokens/s.")
+        elif r and r.get("status") == "fallback":
+            fb = (r.get("runs", {}).get("fallback") or {}).get("decode_tok_per_s")
+            post.append(f"⚠️ Google's LiteRT-LM {INLINE[b]}: could not compile for this GPU" +
+                        (f" (without it: {f(fb)} tokens/s)." if fb else "."))
         elif r:
             post.append(f"❌ Google's LiteRT-LM {INLINE[b]}: did not run.")
     learned = [f"• {l}" for l in lines if not l.startswith("LiteRT-LM did not run")]

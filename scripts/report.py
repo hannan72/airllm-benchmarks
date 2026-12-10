@@ -51,7 +51,8 @@ def table(rows):
     for r in rows:
         if r.get("status") != "ok":
             out.append(f"| {r['model']} | {PARAMS.get(r['model'], '')} | {mode_label(r)} | – | – | – | – | – | – | – | – | – | "
-                       f"**failed** in `{r.get('error_phase')}`: {r.get('error', '')[:110].replace('|', '/')} |")
+                       f"**{'fallback' if r.get('status') == 'fallback' else 'failed'}** in `{r.get('error_phase')}`: "
+                       f"{r.get('error', '')[:110].replace('|', '/')} |")
             continue
         p, c, w = r["phases"], r["runs"].get("cold", {}), r["runs"].get("warm", {})
         conv = "cached" if p.get("split_preexisting") else fmt(p.get("convert_s", 0) / 60, 1, " min")
@@ -186,7 +187,8 @@ def direct_table(rows):
         p = r.get("phases", {})
         if r.get("status") != "ok":
             out.append(f"| {r['model']} | {_engine_label(r)} | {fmt(p.get('checkpoint_gb'), 1, ' GB')} | – | – | – | – | – | – | "
-                       f"**failed** in `{r.get('error_phase')}`: {r.get('error', '')[:110].replace('|', '/')} |")
+                       f"**{'fallback' if r.get('status') == 'fallback' else 'failed'}** in `{r.get('error_phase')}`: "
+                       f"{r.get('error', '')[:110].replace('|', '/')} |")
             continue
         s, b, e = r["runs"].get("single", {}), r["runs"].get("batch", {}), r.get("engine_info", {})
         if r["engine"] == "litert-lm":

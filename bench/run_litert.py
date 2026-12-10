@@ -143,6 +143,22 @@ def parse_benchmark(text):
     return out
 
 
+def root_cause(text):
+    """Short, readable reason for a failure, from the known messages in LiteRT-LM's output ('' if none)."""
+    m = re.search(r"Cannot compile for target\(s\) (sm\d+), because the model contains HW-specific datatypes: (\w+)", text)
+    if m:
+        dt = {"b16": "bf16"}.get(m.group(2), m.group(2))
+        return f"TensorRT-RTX can't compile {dt} for {m.group(1)} (no {dt} in this GPU's hardware)"
+    if re.search(r"VK_ERROR_OUT_OF_DEVICE_MEMORY|Out of memory: vkAllocateMemory", text):
+        return "out of GPU memory (Vulkan: VK_ERROR_OUT_OF_DEVICE_MEMORY)"
+    if re.search(r"CUDA out of memory|cudaErrorMemoryAllocation|out of memory", text, re.I):
+        return "out of memory"
+    return ""
+
+
+FALLBACK = "the original model is used without compiler plugins"
+
+
 def clean_run_output(text):
     """Model answer from ``litert-lm run --prompt``: drop the CLI's own status / warning lines."""
     keep = [l for l in text.splitlines()
@@ -234,9 +250,10 @@ def main():
     log_dir = ROOT / "logs"
     log_dir.mkdir(exist_ok=True)
     backends = [b for b in args.backends.split(",") if b]
+    # done = "ok", or "fallback" (the accelerator plugin failed and LiteRT-LM ran without it: rerunning won't change it)
     todo = [b for b in backends if args.force or json.loads(
         (out_dir / f"{args.model}__litert-{b}.json").read_text() if (out_dir / f"{args.model}__litert-{b}.json").exists()
-        else "{}").get("status") != "ok"]
+        else "{}").get("status") not in ("ok", "fallback")]
     if not todo:
         print("all backends already done")
         return 0
@@ -274,8 +291,20 @@ def main():
                 why = "timed out" if code is None else f"exit code {code}" if code else "no results"
                 errs = [l.strip() for l in text.splitlines() if re.match(r"^\s*[\w.]*(Error|Exception)\b.*:", l)]
                 tail = errs[-1] if errs else " / ".join(text.strip().splitlines()[-4:])
-                raise RuntimeError(f"litert-lm benchmark {why}: {tail[-600:]}")
+                cause = root_cause(text)
+                raise RuntimeError((f"{cause}; " if cause else "") + f"litert-lm benchmark {why}: {tail[-600:]}")
             single = {**bench, **mem, "new_tokens": args.decode_tokens}
+            if FALLBACK in text:
+                # the backend's compiler plugin (TensorRT-RTX for "npu") failed; the numbers are from LiteRT-LM's
+                # fallback without it, not from the accelerator: record them, but not as this backend's result
+                res["runs"]["fallback"] = single
+                res["status"] = "fallback"
+                res["error_phase"] = "compile"
+                res["error"] = ((root_cause(text) or "compiler plugin failed") +
+                                f"; LiteRT-LM fell back to running without the plugin: "
+                                f"{single['decode_tok_per_s']} tok/s decode")
+                print(f"FALLBACK: {res['error']}", flush=True)
+                continue
 
             cmd = [LITERT, "run", str(model_path), "--backend", b, "--prompt", args.prompt, "--thinking", "false",
                    "--top-k", "1", "--temperature", "0", "--cache", cache]
