@@ -26,16 +26,17 @@
 #   --no-commit                   leave the results uncommitted
 #   --ignore-busy-gpu             run even if other programs hold GPU memory (they will likely
 #                                 make the GPU runs fail for lack of VRAM)
+#   --wait-gpu                    instead of stopping, wait until the GPU is free (checks every minute)
 #
 # GPU: the GPU phases need the whole 8 GB. If another program holds more than 256 MiB of GPU
-# memory, the script stops before setup, and again before each GPU phase, and names the program.
+# memory, the script stops (or with --wait-gpu waits) before setup and before each GPU phase.
 # Disk: needs >= 75 GB free. With >= ~145 GB free the decoder shards are downloaded and split
 # locally (fastest); with less they are read straight from the Hub with parallel range requests.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
-ONLY=all; SELFTEST=1; KEEP=0; PUSH=0; COMMIT=1; IGNORE_BUSY_GPU=0
+ONLY=all; SELFTEST=1; KEEP=0; PUSH=0; COMMIT=1; IGNORE_BUSY_GPU=0; WAIT_GPU=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --only) ONLY="$2"; shift 2 ;;
@@ -44,6 +45,7 @@ while [[ $# -gt 0 ]]; do
     --push) PUSH=1; shift ;;
     --no-commit) COMMIT=0; shift ;;
     --ignore-busy-gpu) IGNORE_BUSY_GPU=1; shift ;;
+    --wait-gpu) WAIT_GPU=1; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
@@ -58,18 +60,34 @@ step() { echo; echo "=== $(date +%H:%M:%S) $*"; }
 # The desktop (Xorg, gnome-shell, remote desktop) keeps a few MB, below the 256 MiB threshold.
 check_gpu_free() {
   [[ $IGNORE_BUSY_GPU == 1 ]] && return 0
-  local busy pid mib
-  busy="$(nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits \
-          | awk -F', *' '$2 >= 256 {print $1, $2}')"
-  [[ -z "$busy" ]] && { echo "GPU: no other program holds GPU memory"; return 0; }
-  echo
-  echo "STOP: other programs are using the GPU (Qwen4 needs all of its memory):"
-  while read -r pid mib; do
-    echo "  PID $pid, $mib MiB: $(ps -o args= -p "$pid" 2>/dev/null | cut -c1-140 || echo '?')"
-  done <<< "$busy"
-  echo "Stop them (e.g. kill <PID>) and rerun the same command; finished parts are skipped."
-  echo "To run anyway, add --ignore-busy-gpu (the GPU runs will likely fail for lack of memory)."
-  exit 1
+  local busy pid mib waited=0
+  while true; do
+    busy="$(nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits \
+            | awk -F', *' '$2 >= 256 {print $1, $2}')"
+    if [[ -z "$busy" ]]; then
+      if (( waited > 0 )); then echo "GPU: free after waiting $((waited / 60)) min"
+      else echo "GPU: no other program holds GPU memory"; fi
+      return 0
+    fi
+    if (( waited == 0 )); then
+      echo
+      echo "Other programs are using the GPU (Qwen4 needs all of its memory):"
+      while read -r pid mib; do
+        echo "  PID $pid, $mib MiB: $(ps -o args= -p "$pid" 2>/dev/null | cut -c1-140 || echo '?')"
+      done <<< "$busy"
+      if [[ $WAIT_GPU != 1 ]]; then
+        echo "STOP. Stop them (e.g. kill <PID>) and rerun the same command; finished parts are skipped."
+        echo "Or add --wait-gpu to wait until they are gone, or --ignore-busy-gpu to run anyway"
+        echo "(the GPU runs will then likely fail for lack of memory)."
+        exit 1
+      fi
+      echo "Waiting until they are gone (--wait-gpu), checking every minute ..."
+    elif (( waited % 1800 == 0 )); then
+      echo "$(date +%H:%M) still waiting for the GPU ($((waited / 60)) min): $(echo $busy | tr '\n' ' ')"
+    fi
+    sleep 60
+    waited=$((waited + 60))
+  done
 }
 
 WORK="${AIRLLM_WORK:-$HOME/airllm-work}"
