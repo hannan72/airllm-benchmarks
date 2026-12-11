@@ -1,22 +1,20 @@
 🚀 Qwen4-35B-A3B is out: 35B parameters (3B active) plus a 20B n-gram table, 114 GB in bf16.
-Can it run on my 8 GB laptop GPU?
+Can it run on my 8 GB laptop GPU? Yes, and the engine makes a 195× difference.
 
-I tried three engines on my RTX 2070 laptop (31 GB RAM):
+I tried three engines on my RTX 2070 laptop (8 GB VRAM, 31 GB RAM):
 
-🧱 AirLLM (streams the model from the SSD layer by layer): 0.082 tokens/s in 3.3 GB of VRAM.
-⚡ Google's LiteRT-LM on the CPU: 2.56 tokens/s.
-❌ Google's LiteRT-LM on the GPU through WebGPU: did not run.
-⚠️ Google's LiteRT-LM on the GPU through TensorRT-RTX: could not compile for this GPU (without it: 0.62 tokens/s).
-🦙 llama.cpp, attention on the GPU, all experts in RAM: 14.0 tokens/s.
-🦙 llama.cpp, attention on the GPU, as many experts on the GPU as fit, the rest in RAM: 16.0 tokens/s.
+🦙 llama.cpp, attention on the GPU and the experts in RAM: 16.0 tokens/s
+⚡ Google's LiteRT-LM on the CPU: 2.56 tokens/s (its GPU paths failed on 8 GB)
+🧱 AirLLM, streaming the model from the SSD layer by layer: 0.082 tokens/s
+
+📊 For comparison: the 7 models from my earlier benchmark (Gemma 4, Qwen3.5, Qwen3.6, Qwen3.8) ran at 0.08–1.55 tokens/s under AirLLM on the same laptop.
 
 🔍 What I learned:
 
-• llama.cpp, with the attention layers on the GPU and as many experts on the GPU as fit, the rest in RAM, decodes Qwen4 at 16.0 tokens/s: 195× AirLLM (0.082) and 6.3× LiteRT-LM on the CPU (2.56).
-• LiteRT-LM on the CPU decodes Qwen4 at 2.56 tokens/s, 31× AirLLM's 0.082 tokens/s on the same laptop.
-• Under AirLLM, Qwen4-35B-A3B is about as fast as the dense Qwen3.8-27B (0.082 vs 0.081 tokens/s). It reads 19.7 GB from the SSD per token, because AirLLM loads all 256 experts of every layer although each token uses 8 of them.
+• "A3B" pays off only if the engine reads just the active experts. llama.cpp reads the 8 a token picks; AirLLM streams all 256 of every layer (19.7 GB per token) and ends up as slow as the dense Qwen3.8-27B.
+• "Doesn't fit in VRAM" no longer means slow: split the model by kind of weight (attention on the GPU, experts in RAM), not by layer.
+• LiteRT-LM's model card asks for 24 GB of VRAM or 32 GB of RAM, and it means it: on 8 GB its GPU backends fail.
 
-📖 Full write-up with charts: <ARTICLE LINK>
-💾 Code and raw results: https://github.com/hannan72/airllm-benchmarks
+💾 Code, raw results and the comparison with 7 other models: https://github.com/hannan72/airllm-benchmarks
 
 #LLM #Qwen #LocalLLM #AirLLM #LiteRT #llamacpp #GPU
