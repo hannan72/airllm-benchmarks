@@ -32,7 +32,9 @@ SERIES = [  # colors follow the GPU (fixed palette slots), listed slowest to fas
     ("modal-a100-40", "A100 40 GB (Modal) · vLLM, fp8 for 26–27B", "#eda100", "^"),
     ("modal-a100-80", "A100 80 GB (Modal) · vLLM", "#e87ba4", "v"),
     ("modal-h100", "H100 80 GB (Modal) · vLLM", "#008300", "h"),
+    # red = the 8 GB GPU plus the CPU's RAM (model does not fit the GPU); the marker tells the engine apart
     ("litert-rtx2070", "RTX 2070 8 GB + CPU (own laptop) · LiteRT-LM", "#e34948", "*"),
+    ("llamacpp-rtx2070", "RTX 2070 8 GB + CPU (own laptop) · llama.cpp, experts in RAM", "#e34948", "P"),
 ]
 
 
@@ -71,7 +73,10 @@ def main():
     for h, lab, c, mk, sp in present:
         xs = [sp[m] for m in order if m in sp]
         ys = [n - 1 - order.index(m) for m in order if m in sp]
-        ax.scatter(xs, ys, s=64, color=c, marker=mk, edgecolors=SURFACE, linewidths=2, zorder=3, label=lab)
+        # star and plus are thin shapes: larger, with a thinner surface ring, so they stay visible
+        big = mk in ("*", "P")
+        ax.scatter(xs, ys, s=150 if big else 64, color=c, marker=mk, edgecolors=SURFACE,
+                   linewidths=1 if big else 2, zorder=3, label=lab)
     ax.set_xscale("log")
     ticks = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200]
     ax.xaxis.set_major_locator(FixedLocator(ticks))
@@ -90,8 +95,9 @@ def main():
     ax.spines["bottom"].set_color(AXIS)
     ax.tick_params(axis="x", colors=MUTED, length=0)
     ax.tick_params(axis="y", colors=INK, length=0)
+    rows = -(-len(present) // 2)  # legend rows (2 columns) between the title and the plot
     ax.set_title("Same models, same prompt: streamed with AirLLM on small GPUs vs. deployed directly on big ones",
-                 loc="left", fontsize=11, color=INK, pad=62)
+                 loc="left", fontsize=11, color=INK, pad=14 + 16 * rows)
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False, fontsize=8.5,
               labelcolor=INK2, handletextpad=0.3, columnspacing=1.2)
     fig.tight_layout()

@@ -21,7 +21,7 @@ OUT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from report import ORDER, _best, load, load_direct  # noqa: E402
 
-HOST, LITERT = "local-rtx2070", "litert-rtx2070"
+HOST, LITERT, LLAMA = "local-rtx2070", "litert-rtx2070", "llamacpp-rtx2070"
 Q = "Qwen4-35B-A3B"
 EARLIER = "https://medium.com/@komari.hannan/running-a-27b-llm-on-an-8-gb-laptop-gpu-with-airllm-b80b5112fb65"
 REPO = "https://github.com/hannan72/airllm-benchmarks"
@@ -32,9 +32,12 @@ NAME = {"gemma-4-E2B-it-qat-mobile-ct": "Gemma-4-E2B (QAT)", "gemma-4-E4B-it": "
 BACKEND = {"cpu": "CPU (XNNPack)", "gpu": "GPU (WebGPU, ML Drift)", "npu": "GPU (NVIDIA TensorRT-RTX)"}
 INLINE = {"cpu": "on the CPU", "gpu": "on the GPU through WebGPU", "npu": "on the GPU through TensorRT-RTX"}
 SHORT = {"cpu": "CPU", "gpu": "GPU (WebGPU)", "npu": "GPU (TensorRT-RTX)"}
-# dataviz reference palette, light mode: chrome + categorical slots 1 and 2
+# llama.cpp placements (bench/run_llamacpp.py)
+LLM = {"cpu-moe": "all experts in RAM", "fit": "as many experts on the GPU as fit, the rest in RAM"}
+LLM_SHORT = {"cpu-moe": "experts in RAM", "fit": "auto-fit"}
+# dataviz reference palette, light mode: chrome + categorical slots 1, 2 and 3
 SURFACE, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
-BLUE, ORANGE = "#2a78d6", "#eb6834"
+BLUE, ORANGE, GREEN = "#2a78d6", "#eb6834", "#1baf7a"
 
 
 def f(v, nd=2):
@@ -53,15 +56,16 @@ def data():
     air = {m: r for m in ORDER if (r := _best(rows, m, True))}
     q_air = air.get(Q)
     q_air_any = next((r for r in rows if r["model"] == Q), None)  # may be a failure record
-    lit = {}
-    if (ROOT / "results" / LITERT).is_dir():
-        for r in load_direct(ROOT / "results" / LITERT):
-            if r["model"] == Q:
-                lit[r["backend"]] = r
-    return air, q_air, q_air_any, lit
+    lit, llm = {}, {}
+    for host, into in ((LITERT, lit), (LLAMA, llm)):
+        if (ROOT / "results" / host).is_dir():
+            for r in load_direct(ROOT / "results" / host):
+                if r["model"] == Q:
+                    into[r["backend"]] = r
+    return air, q_air, q_air_any, lit, llm
 
 
-def chart(air, lit, path):
+def chart(air, lit, llm, path):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -74,6 +78,11 @@ def chart(air, lit, path):
         r = lit.get(b)
         if r and r.get("status") == "ok":
             bars.append((f"{NAME[Q]} · LiteRT-LM {SHORT[b]}", r["runs"]["single"]["decode_tok_per_s"], ORANGE))
+    for b in ("cpu-moe", "fit"):
+        r = llm.get(b)
+        if r and r.get("status") == "ok":
+            bars.append((f"{NAME[Q]} · llama.cpp, {LLM_SHORT[b]}", r["runs"]["single"]["decode_tok_per_s"],
+                         GREEN))
     if not bars:
         return False
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10})
@@ -103,25 +112,31 @@ def chart(air, lit, path):
     handles = [Patch(color=BLUE, label="AirLLM: weights streamed from the SSD layer by layer")]
     if any(b[2] == ORANGE for b in bars):
         handles.append(Patch(color=ORANGE, label="LiteRT-LM: Google's on-device runtime"))
+    if any(b[2] == GREEN for b in bars):
+        handles.append(Patch(color=GREEN, label="llama.cpp: attention on the GPU, experts in RAM"))
     h = fig.get_figheight()  # header: title, subtitle, legend row, then the plot
     fig.text(0.015, 1 - 0.12 / h, "Decode speed on one 8 GB laptop GPU", ha="left", va="top", fontsize=12,
              color=INK, weight="bold")
     fig.text(0.015, 1 - 0.42 / h, "RTX 2070 Max-Q, 31 GB RAM, same prompt, greedy decoding",
              ha="left", va="top", fontsize=9.5, color=INK2)
-    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.008, 1 - 0.66 / h), ncol=len(handles),
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.008, 1 - 0.66 / h), ncol=min(2, len(handles)),
                frameon=False, fontsize=8.5, labelcolor=INK2, handlelength=1.2, columnspacing=1.6)
-    fig.tight_layout(rect=(0, 0, 1, 1 - 0.98 / h))
+    fig.tight_layout(rect=(0, 0, 1, 1 - (0.98 + 0.22 * (len(handles) > 2)) / h))
     fig.savefig(path, dpi=160, facecolor=SURFACE)
     plt.close(fig)
     return True
 
 
 def main():
-    air, q_air, q_air_any, lit = data()
-    if q_air is None and not any(r.get("status") == "ok" for r in lit.values()):
+    air, q_air, q_air_any, lit, llm = data()
+    if q_air is None and not any(r.get("status") == "ok" for r in [*lit.values(), *llm.values()]):
         print("no Qwen4 results yet: run scripts/qwen4/run_qwen4.sh first")
         return 1
-    has_chart = chart(air, lit, OUT / "fig-laptop.png")
+    has_chart = chart(air, lit, llm, OUT / "fig-laptop.png")
+    ok_llm = {b: r for b, r in llm.items() if r.get("status") == "ok"}
+    best_llm = max(ok_llm.values(), key=lambda r: r["runs"]["single"]["decode_tok_per_s"], default=None)
+    llm_gb = next((r["phases"].get("checkpoint_gb") for r in llm.values() if r.get("phases", {}).get("checkpoint_gb")),
+                  None)
     ok_lit = {b: r for b, r in lit.items() if r.get("status") == "ok"}
     best_lit = max(ok_lit.values(), key=lambda r: r["runs"]["single"]["decode_tok_per_s"], default=None)
     lit_gb = next((r["phases"].get("checkpoint_gb") for r in lit.values() if r.get("phases", {}).get("checkpoint_gb")),
@@ -144,6 +159,12 @@ def main():
         s = best_lit["runs"]["single"]
         n.update(lit_tps=s["decode_tok_per_s"], lit_backend=best_lit["backend"], lit_ttft=s.get("ttft_s"),
                  lit_init=s.get("init_s"), lit_text=s.get("text"), lit_tokens=best_lit.get("decode_tokens"))
+    if best_llm:
+        s = best_llm["runs"]["single"]
+        n.update(llm_tps=s["decode_tok_per_s"], llm_backend=best_llm["backend"], llm_ttft=s.get("ttft_s"),
+                 llm_init=s.get("init_s"), llm_text=s.get("text"), llm_tokens=best_llm.get("decode_tokens"),
+                 llm_pp=s.get("prefill_tok_per_s"), llm_ram=s.get("peak_rss_gb"),
+                 llm_gpu=max(0.0, (s.get("peak_gpu_device_used_gb") or 0) - (s.get("gpu_used_before_gb") or 0)))
 
     # ---- table ----------------------------------------------------------------------------
     table = ["| Engine on the RTX 2070 laptop | Weights | Decode speed | Time to first token | Memory | Status |",
@@ -164,15 +185,37 @@ def main():
             s = r["runs"]["single"]
             gpu = max(0.0, (s.get("peak_gpu_device_used_gb") or 0) - (s.get("gpu_used_before_gb") or 0))
             table.append(f"| LiteRT-LM, {BACKEND[b]} | .litertlm as shipped ({f(lit_gb, 1)} GB) | "
-                         f"**{f(s['decode_tok_per_s'])} tok/s** | {f(s.get('ttft_s'))} s | "
+                         f"**{f(s['decode_tok_per_s'])} tok/s** | {f(s['ttft_s']) + ' s' if s.get('ttft_s') else '–'} | "
                          f"RAM {f(s.get('peak_rss_gb'), 1)} GB, GPU +{f(gpu, 1)} GB | ok |")
         else:
             err = (r.get("error") or "").replace("|", "/")[:140]
             word = "fallback" if r.get("status") == "fallback" else "failed"
             table.append(f"| LiteRT-LM, {BACKEND[b]} | .litertlm | – | – | – | {word}: {err} |")
+    for b in ("cpu-moe", "fit"):
+        r = llm.get(b)
+        if not r:
+            continue
+        if r.get("status") == "ok":
+            s = r["runs"]["single"]
+            gpu = max(0.0, (s.get("peak_gpu_device_used_gb") or 0) - (s.get("gpu_used_before_gb") or 0))
+            table.append(f"| llama.cpp, GPU + CPU ({LLM[b]}) | GGUF Q4_K_M ({f(llm_gb, 1)} GB) | "
+                         f"**{f(s['decode_tok_per_s'])} tok/s** | {f(s['ttft_s']) + ' s' if s.get('ttft_s') else '–'} | "
+                         f"RAM {f(s.get('peak_rss_gb'), 1)} GB, GPU +{f(gpu, 1)} GB | ok |")
+        else:
+            err = (r.get("error") or "").replace("|", "/")[:140]
+            table.append(f"| llama.cpp, GPU + CPU ({LLM[b]}) | GGUF Q4_K_M | – | – | – | failed: {err} |")
 
     # ---- verdict sentences ------------------------------------------------------------------
     lines = []
+    if best_llm:
+        vs = []
+        if q_air:
+            vs.append(f"{n['llm_tps'] / n['air_tps']:,.0f}× AirLLM ({f(n['air_tps'], 3)})")
+        if best_lit:
+            vs.append(f"{n['llm_tps'] / n['lit_tps']:,.1f}× LiteRT-LM {INLINE[n['lit_backend']]} ({f(n['lit_tps'])})")
+        lines.append(f"llama.cpp, with the attention layers on the GPU and {LLM[n['llm_backend']]}, "
+                     f"decodes Qwen4 at {f(n['llm_tps'])} tokens/s"
+                     + (": " + " and ".join(vs) + "." if vs else "."))
     if q_air and best_lit:
         ratio = n["lit_tps"] / n["air_tps"]
         lines.append(f"LiteRT-LM {INLINE[n['lit_backend']]} decodes Qwen4 at {f(n['lit_tps'])} tokens/s, "
@@ -187,11 +230,8 @@ def main():
                      f"({f(n['air_tps'], 3)} vs {f(n['Qwen3.8-27B'], 3)} tokens/s). It reads "
                      f"{f(n['air_gb_tok'], 1)} GB from the SSD per token, because AirLLM loads all 256 experts "
                      f"of every layer although each token uses 8 of them.")
-    if best_lit and not q_air:
-        lines.append(f"Only LiteRT-LM finished: {f(n['lit_tps'])} tokens/s {INLINE[n['lit_backend']]}. "
-                     f"AirLLM did not complete the run (the table has the error).")
-    if q_air and not best_lit:
-        lines.append(f"Only AirLLM finished: {f(n['air_tps'], 3)} tokens/s, with {f(n['air_vram'], 1)} GB of VRAM.")
+    if q_air_any and not q_air:
+        lines.append("AirLLM did not complete the run (the table has the error).")
     failed = [b for b, r in lit.items() if r.get("status") != "ok"]
     if failed:
         lines.append("LiteRT-LM did not run " + " or ".join(INLINE[b] for b in failed) +
@@ -203,11 +243,16 @@ def main():
     lit_line = (f"* **LiteRT-LM** {INLINE[n['lit_backend']]}: {f(n['lit_tps'])} tokens/s, first token after "
                 f"{f(n['lit_ttft'])} s." if best_lit else
                 "* **LiteRT-LM**: did not run on this laptop (see the table).")
+    llm_line = (f"* **llama.cpp**, attention layers on the GPU and {LLM[n['llm_backend']]}: "
+                f"{f(n['llm_tps'])} tokens/s" + (f", first token after {f(n['llm_ttft'])} s." if n.get("llm_ttft") else ".")
+                if best_llm else
+                "* **llama.cpp**: did not run (see the table)." if llm else "")
+    ways = 1 + bool(lit) + bool(llm)
     split_how = ""
     if q_air:
         split_how = (", from shards downloaded first" if n.get("air_mode") == "local"
                      else ", straight from the Hugging Face Hub with parallel range requests")
-    md = f"""# Qwen4-35B-A3B on an 8 GB laptop GPU: AirLLM vs. Google's LiteRT-LM
+    md = f"""# Qwen4-35B-A3B on an 8 GB laptop GPU: AirLLM, Google's LiteRT-LM{" and llama.cpp" if llm else ""}
 
 ## The newest Qwen on an RTX 2070 laptop with 31 GB of RAM, next to the seven models I benchmarked before
 
@@ -217,11 +262,12 @@ multi-token prediction head. In bf16 that is 114 GB of weights. Google's LiteRT 
 {f(lit_gb, 1) if lit_gb else "29.4"} GB LiteRT-LM package of it (litert-community/Qwen4-35B-A3B); its
 model card asks for 24 GB of VRAM on a GPU or 32 GB of RAM on a CPU.
 
-My laptop has an RTX 2070 Max-Q with 8 GB of VRAM and 31 GB of RAM. I ran Qwen4 on it in two ways,
+My laptop has an RTX 2070 Max-Q with 8 GB of VRAM and 31 GB of RAM. I ran Qwen4 on it in {["one way", "two ways", "three ways"][ways - 1]},
 with the same prompt as in [my earlier AirLLM benchmark]({EARLIER}):
 
 {air_line}
 {lit_line}
+{llm_line}
 
 {" ".join(lines)}
 
@@ -234,7 +280,9 @@ with the same prompt as in [my earlier AirLLM benchmark]({EARLIER}):
 How it was measured: prompt "Explain how a CPU cache works in one short paragraph.", one request at a
 time. AirLLM: greedy decoding, {n.get('air_tokens') or 16} new tokens, warm run (the second of two). LiteRT-LM:
 its built-in `litert-lm benchmark` with {n.get('lit_tokens') or 64} decode tokens; the answer text comes from
-`litert-lm run` with greedy sampling and thinking off.
+`litert-lm run` with greedy sampling and thinking off.{f""" llama.cpp: `llama-bench` with {n.get('llm_tokens') or 64}
+generated tokens (2 repetitions); time to first token and the answer from `llama-completion` (greedy,
+thinking off).""" if llm else ""}
 
 ## What it took to run Qwen4 under AirLLM
 
@@ -253,12 +301,22 @@ its built-in `litert-lm benchmark` with {n.get('lit_tokens') or 64} decode token
 * **A self-test** builds a tiny random Qwen4 in the real file layout and checks the whole path
   against transformers before the 114 GB download starts.
 
-## Output
+{"""## llama.cpp: the active experts only
+
+The model does not fit the GPU in any form: ggml-org's 4-bit GGUF is """ + f(llm_gb, 1) + """ GB. llama.cpp splits it
+by kind of weight instead of by layer. Each layer's attention, router and shared expert run on the GPU;
+the 256 routed experts stay in RAM (memory-mapped from the SSD) and run on the CPU, and only the 8 a
+token picks are read. The 20B n-gram table is loaded lazily from disk. Two placements were measured:
+`--n-cpu-moe 40` (every layer's experts in RAM) and `--fit-target 768` (llama.cpp moves as many experts
+to the GPU as fit, leaving 768 MiB free). llama.cpp supports Qwen4 since its 3 December build; this
+run used the prebuilt CUDA 12.8 release b13171.
+
+""" if llm else ""}## Output
 
 AirLLM: "{words(n.get('air_text'))}"
 
 LiteRT-LM: "{words(n.get('lit_text'))}"
-
+{chr(10) + 'llama.cpp: "' + words(n.get('llm_text')) + '"' + chr(10) if best_llm else ""}
 ## Takeaways
 
 * A 114 GB model runs on an 8 GB laptop GPU. Under AirLLM, though, the MoE design buys nothing: every
@@ -273,7 +331,7 @@ Code, raw results and the self-test: {REPO}
 
     post = ["🚀 Qwen4-35B-A3B is out: 35B parameters (3B active) plus a 20B n-gram table, 114 GB in bf16.",
             "Can it run on my 8 GB laptop GPU?", "",
-            "I tried two engines on my RTX 2070 laptop (31 GB RAM):", ""]
+            f"I tried {['one engine', 'two engines', 'three engines'][ways - 1]} on my RTX 2070 laptop (31 GB RAM):", ""]
     if q_air:
         post.append(f"🧱 AirLLM (streams the model from the SSD layer by layer): {f(n['air_tps'], 3)} tokens/s "
                     f"in {f(n['air_vram'], 1)} GB of VRAM.")
@@ -289,10 +347,17 @@ Code, raw results and the self-test: {REPO}
                         (f" (without it: {f(fb)} tokens/s)." if fb else "."))
         elif r:
             post.append(f"❌ Google's LiteRT-LM {INLINE[b]}: did not run.")
+    for b in ("cpu-moe", "fit"):
+        r = llm.get(b)
+        if r and r.get("status") == "ok":
+            post.append(f"🦙 llama.cpp, attention on the GPU, {LLM[b]}: "
+                        f"{f(r['runs']['single']['decode_tok_per_s'])} tokens/s.")
+        elif r:
+            post.append(f"❌ llama.cpp ({LLM[b]}): did not run.")
     learned = [f"• {l}" for l in lines if not l.startswith("LiteRT-LM did not run")]
     post += (["", "🔍 What I learned:", ""] + learned if learned else []) + [
         "", "📖 Full write-up with charts: <ARTICLE LINK>", f"💾 Code and raw results: {REPO}",
-        "", "#LLM #Qwen #LocalLLM #AirLLM #LiteRT #GPU"]
+        "", "#LLM #Qwen #LocalLLM #AirLLM #LiteRT #llamacpp #GPU"]
     (OUT / "linkedin-post.txt").write_text("\n".join(post) + "\n")
     print(f"wrote {OUT / 'article.md'}, {OUT / 'linkedin-post.txt'}" + (f", {OUT / 'fig-laptop.png'}" if has_chart else ""))
     return 0

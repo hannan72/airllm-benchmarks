@@ -2,6 +2,7 @@
 """Summarise results/<host>/*.json into markdown tables (printed, and written to results/SUMMARY.md)."""
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -102,7 +103,9 @@ HOST_LABEL = {"local-rtx2070": "RTX 2070 Max-Q 8 GB · own laptop (Linux)",
                                     "full 96 GB for 26B/27B)",
               "modal-a100-40": "A100 SXM 40 GB · Modal", "modal-a100-80": "A100 SXM 80 GB · Modal",
               "modal-h100": "H100 SXM 80 GB · Modal",
-              "litert-rtx2070": "RTX 2070 Max-Q 8 GB + i7-9750H, 31 GB RAM · own laptop (Linux), Google LiteRT-LM"}
+              "litert-rtx2070": "RTX 2070 Max-Q 8 GB + i7-9750H, 31 GB RAM · own laptop (Linux), Google LiteRT-LM",
+              "llamacpp-rtx2070": "RTX 2070 Max-Q 8 GB + i7-9750H, 31 GB RAM · own laptop (Linux), llama.cpp "
+                                  "(attention on the GPU, MoE experts in RAM)"}
 
 
 def _vram(*runs):
@@ -164,10 +167,18 @@ def is_direct(rows):
 def load_direct(host_dir):
     rows = [json.loads(f.read_text()) for f in sorted(host_dir.glob("*.json"))]
     return sorted(rows, key=lambda r: (ORDER.index(r["model"]) if r["model"] in ORDER else 99, r["engine"],
-                                       r["weights"], ["cpu", "gpu", "npu"].index(r["backend"]) if "backend" in r else 0))
+                                       r["weights"], BACKEND_ORDER.get(r.get("backend"), 9)))
+
+
+BACKEND_ORDER = {None: 0, "cpu": 0, "gpu": 1, "npu": 2, "cpu-moe": 3, "fit": 4}
 
 
 def _engine_label(r):
+    if r["engine"] == "llama.cpp":
+        build = re.search(r"build (\d+)", r.get("env", {}).get("llama.cpp", ""))
+        where = ("all MoE experts in RAM (--n-cpu-moe 40)" if r["backend"] == "cpu-moe"
+                 else "auto-fit (--fit-target 768 MiB)")
+        return f"llama.cpp b{build[1] if build else '?'}, CUDA, {where}, GGUF Q4_K_M"
     if r["engine"] == "litert-lm":
         e = r.get("env", {})
         ver = e.get("litert-lm-api-nightly") or e.get("litert-lm-nightly") or ""
@@ -191,7 +202,7 @@ def direct_table(rows):
                        f"{r.get('error', '')[:110].replace('|', '/')} |")
             continue
         s, b, e = r["runs"].get("single", {}), r["runs"].get("batch", {}), r.get("engine_info", {})
-        if r["engine"] == "litert-lm":
+        if r["engine"] in ("litert-lm", "llama.cpp"):
             gpu = max(0.0, (s.get("peak_gpu_device_used_gb") or 0) - (s.get("gpu_used_before_gb") or 0))
             mem = (f"RAM {fmt(s.get('peak_rss_gb'), 1)} GB peak (incl. mmapped weights), "
                    f"GPU +{fmt(gpu, 1)} GB" + (f", swap +{fmt(s.get('peak_swap_added_gb'), 1)} GB" if s.get("peak_swap_added_gb") else ""))
@@ -229,7 +240,8 @@ GPU_COLS = [("local-gtx1070", "GTX 1070 8 GB<br>own laptop<br>AirLLM tuned"),
             ("zerogpu-rtxpro6000", "RTX PRO 6000<br>Hugging Face ZeroGPU<br>transformers bf16"),
             ("modal-a100-40", "A100 40 GB<br>Modal<br>vLLM"), ("modal-a100-80", "A100 80 GB<br>Modal<br>vLLM bf16"),
             ("modal-h100", "H100 80 GB<br>Modal<br>vLLM bf16"),
-            ("litert-rtx2070", "RTX 2070 8 GB + CPU<br>own laptop<br>LiteRT-LM")]
+            ("litert-rtx2070", "RTX 2070 8 GB + CPU<br>own laptop<br>LiteRT-LM"),
+            ("llamacpp-rtx2070", "RTX 2070 8 GB + CPU<br>own laptop<br>llama.cpp")]
 
 
 def gpu_compare(hosts):
