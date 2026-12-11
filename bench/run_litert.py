@@ -250,12 +250,20 @@ def main():
     log_dir = ROOT / "logs"
     log_dir.mkdir(exist_ok=True)
     backends = [b for b in args.backends.split(",") if b]
-    # done = "ok", or "fallback" (the accelerator plugin failed and LiteRT-LM ran without it: rerunning won't change it)
-    todo = [b for b in backends if args.force or json.loads(
-        (out_dir / f"{args.model}__litert-{b}.json").read_text() if (out_dir / f"{args.model}__litert-{b}.json").exists()
-        else "{}").get("status") not in ("ok", "fallback")]
+    # done = "ok", "fallback" (the accelerator plugin failed and LiteRT-LM ran without it), or an error that a rerun
+    # cannot change (out of GPU memory, can't compile for this GPU: "retry": false)
+    def done(b):
+        f = out_dir / f"{args.model}__litert-{b}.json"
+        r = json.loads(f.read_text()) if f.exists() else {}
+        return r.get("status") in ("ok", "fallback") or (r.get("status") == "error" and r.get("retry") is False)
+
+    todo = [b for b in backends if args.force or not done(b)]
     if not todo:
         print("all backends already done")
+        leftover = Path(args.model_dir) / args.file
+        if args.delete_model and not args.model_path and leftover.exists():
+            leftover.unlink()
+            print(f"deleted {leftover} (left by an interrupted run)")
         return 0
 
     t = time.time()
@@ -321,6 +329,7 @@ def main():
             res["status"] = "error"
             res["error_phase"] = "benchmark"
             res["error"] = f"{type(e).__name__}: {e}"[:2000]
+            res["retry"] = not any(k in str(e) for k in ("out of GPU memory", "can't compile"))
             rc = 1
             if isinstance(e, KeyboardInterrupt):
                 out_file.write_text(json.dumps(res, indent=2))

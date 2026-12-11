@@ -19,7 +19,7 @@
 # the split continues where it stopped, partially downloaded shards resume.
 #
 # Options:
-#   --only litert|airllm|report   run one phase (plus setup)
+#   --only litert|airllm|llamacpp|report   run one phase (plus setup)
 #   --skip-selftest               skip step 2
 #   --keep                        keep the 29 GB .litertlm and the 61 GB AirLLM split afterwards
 #   --push                        git push after committing
@@ -165,6 +165,13 @@ if [[ $ONLY == all || $ONLY == airllm ]]; then
   fi
 fi
 
+if [[ $ONLY == all || $ONLY == llamacpp ]]; then
+  step "llama.cpp: ggml-org/Qwen4-35B-A3B-GGUF Q4_K_M, attention on the GPU, experts in RAM"
+  check_gpu_free
+  # scripts/qwen4/llamacpp.sh: builds llama.cpp (CUDA) if needed, downloads the GGUF, benchmarks, deletes it
+  bash scripts/qwen4/llamacpp.sh "$WORK" "results/llamacpp-$SHORT" "$KEEP" || echo "llama.cpp run failed (see the log)"
+fi
+
 step "Report: tables, charts, article draft"
 .venv/bin/python scripts/report.py --readme
 .venv/bin/python scripts/plot_gpus.py || true
@@ -177,8 +184,12 @@ done
 
 if [[ $COMMIT == 1 ]]; then
   step "git commit"
-  git add "$LITERT_DIR" "results/$TAG" results/SUMMARY.md results/*.png README.md article/qwen4 2>/dev/null || true
+  ADD=()  # only paths that exist: one missing pathspec makes git add stage nothing
+  for p in "$LITERT_DIR" "results/llamacpp-$SHORT" "results/$TAG" results/SUMMARY.md README.md article/qwen4 results/*.png; do
+    [[ -e "$p" ]] && ADD+=("$p")
+  done
+  git add "${ADD[@]}" || true
   git commit -m "Results: Qwen4-35B-A3B on $GPU_NAME (AirLLM tuned + LiteRT-LM)" || echo "nothing to commit"
-  if [[ $PUSH == 1 ]]; then git pull --rebase && git push; fi
+  if [[ $PUSH == 1 ]]; then git pull --rebase --autostash && git push; fi
 fi
 step "done (log: $LOG)"
