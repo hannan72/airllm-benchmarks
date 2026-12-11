@@ -1,0 +1,65 @@
+{
+  "model": "Qwen4-35B-A3B",
+  "repo_id": "ggml-org/Qwen4-35B-A3B-GGUF",
+  "file": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+  "engine": "llama.cpp",
+  "backend": "fit",
+  "weights": "GGUF Q4_K_M (ggml-org; n-gram table IQ4_NL)",
+  "status": "ok",
+  "started": "2026-12-11T11:16:57",
+  "prompt": "Explain how a CPU cache works in one short paragraph.",
+  "decode_tokens": 64,
+  "bench_runs": 2,
+  "config_flags": [
+    "-fitt",
+    "768"
+  ],
+  "env": {
+    "hostname_tag": "local-rtx2070",
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu_count": 12,
+    "ram_total_gb": 33.5,
+    "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+    "litert-lm-nightly": "0.21.0.dev20261205",
+    "litert-lm-api-nightly": "0.21.0.dev20261205",
+    "ai-edge-litert-sdk-nvidia-nightly": "2.5.0.dev20261205",
+    "gpu": "NVIDIA GeForce RTX 2070 with Max-Q Design",
+    "gpu_vram_gb": 8.59,
+    "driver": "580.178.04",
+    "gpu_cc": "7.5",
+    "llama.cpp": "1.1.1-dev (build 13171, commit 88405c1af)"
+  },
+  "runs": {
+    "single": {
+      "prefill_tok_per_s": 46.93,
+      "bench_n_gpu_layers": -1,
+      "bench_n_cpu_moe": 0,
+      "bench_tensor_buft_overrides": "none",
+      "bench_flash_attn": -1,
+      "bench_n_threads": 6,
+      "bench_build_number": 13171,
+      "decode_tok_per_s": 16.02,
+      "decode_stddev": 0.22,
+      "s_per_decode_token": 0.0624,
+      "peak_rss_gb": 17.06,
+      "min_available_ram_gb": 21.22,
+      "peak_swap_added_gb": 0.0,
+      "peak_gpu_device_used_gb": 7.79,
+      "gpu_used_before_gb": 0.61,
+      "new_tokens": 64,
+      "init_s": 3.28,
+      "ttft_s": 3.73,
+      "prompt_tokens": 34,
+      "text_decode_tok_per_s": 13.85,
+      "text": "The user wants a short paragraph explaining CPU cache. Keep it concise but informative.A CPU cache is a small, extremely fast memory built into (or immediately adjacent to) the processor that stores copies of recently used data and instructions from the much slower main memory (RAM). Because programs tend to reuse the same data and nearby instructions repeatedly \u2014 a pattern known as locality of reference \u2014 the CPU can satisfy most accesses from cache in a few nanoseconds instead of waiting tens or hundreds of nanoseconds for a RAM fetch. Caches are organized in levels (L1, L2, L3), with L1 being the smallest and fastest and each successive level larger but slower, and they hold data in fixed-size blocks called cache lines (typically 64 bytes). On a read, the CPU checks the cache first; a hit returns data immediately, while a miss triggers a fetch of the whole line from a lower level or from RAM. On a write, the processor either updates the cache and marks"
+    }
+  },
+  "phases": {
+    "checkpoint_gb": 32.9,
+    "download_s": 966.8,
+    "benchmark_wall_s": 30.4
+  },
+  "finished": "2026-12-11T11:17:28",
+  "best_config": true
+}

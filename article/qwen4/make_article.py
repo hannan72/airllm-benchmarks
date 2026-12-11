@@ -294,8 +294,8 @@ thinking off).""" if llm else ""}
 * **A layer-by-layer splitter.** Every decoder layer is spread over shards 11–33 of the checkpoint, so
   AirLLM's own converter would hold most of the 72 GB of layer weights in RAM at once. Mine reads one
   layer at a time{split_how}, and copies the n-gram table shard by shard, deleting each shard after use.
-  The result: a {f(n.get('air_split'), 1)} GB 4-bit split plus the 41 GB table, built in
-  {f(n.get('air_conv_min'), 0)} minutes.
+  The result: {f((n.get('air_split') or 41.0) - 41.0, 1)} GB of 4-bit layers plus the 41 GB table
+  ({f(n.get('air_split'), 1)} GB on disk), built in {f(n.get('air_conv_min'), 0)} minutes.
 * **Tokenizer:** Qwen4 ships its own encoder. Its bundled "compat" chat template with thinking off
   produces exactly the same tokens, so the prompt is built like every other model's.
 * **A self-test** builds a tiny random Qwen4 in the real file layout and checks the whole path

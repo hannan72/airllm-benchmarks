@@ -1,14 +1,15 @@
 ### Decode tok/s by GPU
 
-| Model | GTX 1070 8 GB<br>own laptop<br>AirLLM tuned | RTX 2070 8 GB<br>own laptop<br>AirLLM tuned | T4 16 GB<br>Kaggle<br>AirLLM tuned | RTX PRO 6000<br>Hugging Face ZeroGPU<br>transformers bf16 | A100 40 GB<br>Modal<br>vLLM | A100 80 GB<br>Modal<br>vLLM bf16 | H100 80 GB<br>Modal<br>vLLM bf16 |
-|---|---|---|---|---|---|---|---|
-| gemma-4-E2B-it-qat-mobile-ct | 0.33 | 0.90 | 0.78 | fails to load | 226.7 | 237.9 | 254.6 |
-| gemma-4-E4B-it | 0.50 | 1.55 | 0.97 | 23.7 | 98.8 | 116.5 | 175.6 |
-| Qwen3.5-9B | 0.25 | 1.05 | 0.59 | 30.6 | 73.3 | 88.1 | 150.1 |
-| gemma-4-12B-it | 0.19 | 0.85 | 0.47 | 20.0 | 48.2 | 57.2 | 93.1 |
-| gemma-4-26B-A4B-it | 0.08 | 0.38 | 0.20 | 19.6 | 143.7 (fp8) | 138.1 | 206.1 |
-| Qwen3.6-27B | 0.09 | 0.08 | 0.20 | 16.5 | 38.6 (fp8) | 29.0 | 49.3 |
-| Qwen3.8-27B | 0.09 | 0.08 | 0.21 | 16.6 | 38.6 (fp8) | 29.1 | 52.0 |
+| Model | GTX 1070 8 GB<br>own laptop<br>AirLLM tuned | RTX 2070 8 GB<br>own laptop<br>AirLLM tuned | T4 16 GB<br>Kaggle<br>AirLLM tuned | RTX PRO 6000<br>Hugging Face ZeroGPU<br>transformers bf16 | A100 40 GB<br>Modal<br>vLLM | A100 80 GB<br>Modal<br>vLLM bf16 | H100 80 GB<br>Modal<br>vLLM bf16 | RTX 2070 8 GB + CPU<br>own laptop<br>LiteRT-LM | RTX 2070 8 GB + CPU<br>own laptop<br>llama.cpp |
+|---|---|---|---|---|---|---|---|---|---|
+| gemma-4-E2B-it-qat-mobile-ct | 0.33 | 0.90 | 0.78 | fails to load | 226.7 | 237.9 | 254.6 | – | – |
+| gemma-4-E4B-it | 0.50 | 1.55 | 0.97 | 23.7 | 98.8 | 116.5 | 175.6 | – | – |
+| Qwen3.5-9B | 0.25 | 1.05 | 0.59 | 30.6 | 73.3 | 88.1 | 150.1 | – | – |
+| gemma-4-12B-it | 0.19 | 0.85 | 0.47 | 20.0 | 48.2 | 57.2 | 93.1 | – | – |
+| gemma-4-26B-A4B-it | 0.08 | 0.38 | 0.20 | 19.6 | 143.7 (fp8) | 138.1 | 206.1 | – | – |
+| Qwen3.6-27B | 0.09 | 0.08 | 0.20 | 16.5 | 38.6 (fp8) | 29.0 | 49.3 | – | – |
+| Qwen3.8-27B | 0.09 | 0.08 | 0.21 | 16.6 | 38.6 (fp8) | 29.1 | 52.0 | – | – |
+| Qwen4-35B-A3B | – | 0.08 | – | – | – | – | – | 2.6 (cpu) | 16.0 (fit) |
 
 ### kaggle-t4: Tesla T4 16 GB · Kaggle (free notebook)
 
@@ -118,6 +119,7 @@ NVIDIA GeForce RTX 2070 with Max-Q Design (8.16 GB, sm_75, bf16 native: False) �
 | Qwen3.8-27B | 27.8B | NF4, all tensors (AirLLM 4bit) | 15.1 GB | 1.3 min | 3 s | 24.4 s | 25.05 | 22.99 | 0.043 | 3.64 / 3.51 GB | 2.0 GB | A CPU cache is a small, high-speed memory located on or near… |
 | Qwen3.8-27B | 27.8B | bf16 | 53.8 GB | 2.1 min | 3 s | 35.3 s | 39.97 | 42.04 | 0.024 | 2.85 / 2.72 GB | 5.1 GB | A CPU cache is a small, high-speed memory located on or near… |
 | Qwen3.8-27B | 27.8B | NF4, matrices only + no per-layer gc | 15.1 GB | 1.2 min | 3 s | 13.2 s | 11.95 | 12.31 | 0.081 | 3.73 / 3.60 GB | 2.0 GB | A CPU cache is a small, high-speed memory located on or near… |
+| Qwen4-35B-A3B | 35B MoE (3B act.) + 20B n-gram table | NF4, matrices only + no per-layer gc | 60.7 GB | 69.4 min (layer-by-layer split, shards from Hub) | 2 s | 17.2 s | 12.36 | 12.19 | 0.082 | 3.32 / 3.19 GB | 3.0 GB | A CPU cache is a small, ultra-fast memory located inside or very… |
 
 I/O breakdown (cold run):
 
@@ -146,6 +148,26 @@ I/O breakdown (cold run):
 | Qwen3.8-27B | NF4, all tensors (AirLLM 4bit) | 15.13 | 13.38 s | 1.13 | 0.16 s | off |
 | Qwen3.8-27B | bf16 | 53.79 | 30.68 s | 1.75 | 8.40 s | on |
 | Qwen3.8-27B | NF4, matrices only + no per-layer gc | 15.13 | 11.46 s | 1.32 | 0.21 s | off |
+| Qwen4-35B-A3B | NF4, matrices only + no per-layer gc | 19.71 | 12.02 s | 1.64 | 0.13 s | off |
+
+### litert-rtx2070: RTX 2070 Max-Q 8 GB + i7-9750H, 31 GB RAM · own laptop (Linux), Google LiteRT-LM (direct, no AirLLM)
+
+NVIDIA GeForce RTX 2070 with Max-Q Design (8.59 GB), sm_75 · Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz · torch None (CUDA None) · transformers None
+
+| Model | Engine, weights | Checkpoint | Download | Start-up | TTFT | Decode tok/s (1 stream) | Batch tok/s (32 streams) | Weights / KV cache in VRAM | Output (first words) |
+|---|---|---|---|---|---|---|---|---|---|
+| Qwen4-35B-A3B | LiteRT-LM 0.21.0.dev20261205, CPU (XNNPack), .litertlm as shipped | 29.4 GB | 821 s | 12.7 s (init) | 12.68 s | **2.56** | – | RAM 18.7 GB peak (incl. mmapped weights), GPU +0.6 GB, swap +0.4 GB | ## How CPU Cache Works A CPU cache is a small, ultra-fast… |
+| Qwen4-35B-A3B | LiteRT-LM 0.21.0.dev20261205, GPU (ML Drift, WebGPU), .litertlm as shipped | 29.4 GB | – | – | – | – | – | – | **failed** in `benchmark`: RuntimeError: out of GPU memory (Vulkan: VK_ERROR_OUT_OF_DEVICE_MEMORY); litert-lm benchmark no results: liter |
+| Qwen4-35B-A3B | LiteRT-LM 0.21.0.dev20261205, GPU (TensorRT-RTX), .litertlm as shipped | 29.4 GB | – | – | – | – | – | – | **fallback** in `compile`: TensorRT-RTX can't compile bf16 for sm75 (no bf16 in this GPU's hardware); LiteRT-LM fell back to running with |
+
+### llamacpp-rtx2070: RTX 2070 Max-Q 8 GB + i7-9750H, 31 GB RAM · own laptop (Linux), llama.cpp (attention on the GPU, MoE experts in RAM) (direct, no AirLLM)
+
+NVIDIA GeForce RTX 2070 with Max-Q Design (8.59 GB), sm_75 · Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz · torch None (CUDA None) · transformers None
+
+| Model | Engine, weights | Checkpoint | Download | Start-up | TTFT | Decode tok/s (1 stream) | Batch tok/s (32 streams) | Weights / KV cache in VRAM | Output (first words) |
+|---|---|---|---|---|---|---|---|---|---|
+| Qwen4-35B-A3B | llama.cpp b13171, CUDA, all MoE experts in RAM (--n-cpu-moe 40), GGUF Q4_K_M | 32.9 GB | 967 s | – (init) | – | **13.97** | – | RAM 16.2 GB peak (incl. mmapped weights), GPU +3.2 GB | – |
+| Qwen4-35B-A3B | llama.cpp b13171, CUDA, auto-fit (--fit-target 768 MiB), GGUF Q4_K_M | 32.9 GB | 967 s | 3.3 s (init) | 3.73 s | **16.02** | – | RAM 17.1 GB peak (incl. mmapped weights), GPU +7.2 GB | The user wants a short paragraph explaining CPU cache. Keep it concise… |
 
 ### modal-a100-40: A100 SXM 40 GB · Modal (direct, no AirLLM)
 

@@ -1,0 +1,41 @@
+{
+  "model": "Qwen4-35B-A3B",
+  "repo_id": "litert-community/Qwen4-35B-A3B",
+  "file": "qwen4-35b-a3b.litertlm",
+  "engine": "litert-lm",
+  "backend": "gpu",
+  "weights": "as shipped (.litertlm)",
+  "status": "error",
+  "started": "2026-12-11T00:53:38",
+  "prompt": "Explain how a CPU cache works in one short paragraph.",
+  "decode_tokens": 64,
+  "bench_runs": 2,
+  "cache_mode": "disk",
+  "env": {
+    "hostname_tag": "local-rtx2070",
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu_count": 12,
+    "ram_total_gb": 33.5,
+    "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+    "litert-lm-nightly": "0.21.0.dev20261205",
+    "litert-lm-api-nightly": "0.21.0.dev20261205",
+    "ai-edge-litert-sdk-nvidia-nightly": "2.5.0.dev20261205",
+    "gpu": "NVIDIA GeForce RTX 2070 with Max-Q Design",
+    "gpu_vram_gb": 8.59,
+    "driver": "580.178.04",
+    "gpu_cc": "7.5"
+  },
+  "describe": "========================================\n LiteRT-LM Model Info Report\n========================================\nFile: /home/hannan/airllm-work/litert/qwen4-35b-a3b.litertlm\n\n[LLM Capabilities]\n  Supports Function Call: YES\n  Supports Thinking:      YES\n  Speculative Decoding:   NO\n  Max Vision Token Budget: 576\n  Min Runtime Version:    0.21.0\n  Vision Signature Selection: [576]\n  Sampler Temp:           1.00\n  Sampler Top K:          20\n  Sampler Top P:          0.95\n  Max Context Tokens:     262144\n  Is Dynamic Context:     YES\n  Input Modalities:       Text Vision Video\n  Text Backends:          CPU GPU\n  Text Default Backend:   CPU\n  Vision Backends:        CPU GPU\n  Vision Default Backend: CPU\n  Video Backends:         CPU GPU\n  Video Default Backend:  CPU\n========================================\n",
+  "phases": {
+    "checkpoint_gb": 29.4,
+    "download_s": 1.4,
+    "benchmark_wall_s": 59.9,
+    "cache_deleted_gb": 7.55
+  },
+  "runs": {},
+  "error_phase": "benchmark",
+  "error": "RuntimeError: out of GPU memory (Vulkan: VK_ERROR_OUT_OF_DEVICE_MEMORY); litert-lm benchmark no results: litert_lm._ffi.LiteRtLmError: litert_lm_engine_create failed with status UNKNOWN (2): UNKNOWN: ERROR: [third_party/odml/litert_lm/runtime/executor/llm_litert_compiled_model_executor_factory.cc:286]",
+  "finished": "2026-12-11T00:54:38",
+  "retry": false
+}
